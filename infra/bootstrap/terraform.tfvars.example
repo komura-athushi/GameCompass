@@ -1,2 +1,4 @@
 project_id = "xxxxxxxxx"
 region = "xxxxxxxxx"
+github_owner_id      = "xxxxxxxx"
+github_repository_id = "xxxxxxxxxx"
