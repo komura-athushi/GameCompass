@@ -8,3 +8,13 @@ variable "region" {
   type        = string
   default     = "asia-northeast1"
 }
+
+variable "github_owner_id" {
+  description = "GitHub repository owner ID"
+  type        = string
+}
+
+variable "github_repository_id" {
+  description = "GitHub repository ID"
+  type        = string
+}
