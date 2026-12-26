@@ -1,0 +1,106 @@
+name: PR Opened
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize # 追加push時
+      - reopened
+    branches:
+      - main
+    paths:
+      - "infra/application/**"
+      - ".github/workflows/pr_opened.yml"
+
+concurrency:
+  group: pr-opened-${{ github.event.pull_request.number }}
+  # 連続でpushしたら　古いジョブがキャンセルされて新しいジョブが実行される
+  cancel-in-progress: true
+
+jobs:
+  terraform-plan:
+    name: Terraform Plan
+    outputs:
+      fmt: ${{ steps.fmt.outcome }}
+      init: ${{ steps.init.outcome }}
+      validate: ${{ steps.validate.outcome }}
+      plan: ${{ steps.plan.outcome }}
+    permissions:
+      contents: read
+      id-token: write # WIFに必要
+    runs-on: ubuntu-latest
+    # 15分経過で強制終了
+    timeout-minutes: 15
+    # ForkされたリポジトリからのPRの場合は実行しない
+    if: github.event.pull_request.head.repo.full_name == github.repository
+
+    defaults:
+      run:
+        working-directory: infra/application
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_project_id: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Terraform Format Check
+        id: fmt
+        run: terraform fmt -check -recursive
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          workload_identity_provider: ${{ vars.GOOGLE_CLOUD_WIF_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_CLOUD_TERRAFORM_PLAN_SA }}
+
+      - name: Terraform Init
+        id: init
+        run: |
+          terraform init \
+            -input=false \
+            -lockfile=readonly \
+            -backend-config="bucket=${TF_VAR_project_id}-terraform-state"
+
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate -no-color
+
+      - name: Terraform Plan
+        id: plan
+        run: terraform plan -input=false -no-color -lock-timeout=5m
+
+  comment:
+    name: Comment Terraform Plan
+    needs: terraform-plan
+    if: ${{ !cancelled() && needs.terraform-plan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Update PR comment
+        uses: marocchino/sticky-pull-request-comment@v4.0.2 # v4.0.2
+        with:
+          header: terraform-plan
+          message: |
+            ## Terraform Plan
+
+            | Command | Result |
+            | --- | --- |
+            | `terraform fmt` | ${{ needs.terraform-plan.outputs.fmt || 'skipped' }} |
+            | `terraform init` | ${{ needs.terraform-plan.outputs.init || 'skipped' }} |
+            | `terraform validate` | ${{ needs.terraform-plan.outputs.validate || 'skipped' }} |
+            | `terraform plan` | ${{ needs.terraform-plan.outputs.plan || 'skipped' }} |
+
+            **${{ needs.terraform-plan.result }}** — ${{ github.event.pull_request.head.sha }}
+
+            [実行結果を確認](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
