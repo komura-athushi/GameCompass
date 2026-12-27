@@ -6,7 +6,7 @@ resource "google_artifact_registry_repository" "gamecompass" {
   mode          = "STANDARD_REPOSITORY"
 
   lifecycle {
-    # 削除/再作成を禁止、Destoryしてもエラーとなるように
+    # Terraformによる削除・再作成を禁止する
     prevent_destroy = true
   }
 
