@@ -1,4 +1,5 @@
-project_id = "xxxxxxxxx"
-region = "xxxxxxxxx"
+project_id           = "xxxxxxxxx"
+state_bucket_name    = "xxxxxxxxxxxx"
+region               = "xxxxxxxxx"
 github_owner_id      = "xxxxxxxx"
 github_repository_id = "xxxxxxxxxx"

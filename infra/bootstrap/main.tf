@@ -20,7 +20,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "terraform_state" {
-  name     = "${var.project_id}-terraform-state"
+  name     = var.state_bucket_name
   location = var.region
 
   storage_class               = "STANDARD"

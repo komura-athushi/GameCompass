@@ -1,0 +1,100 @@
+name: PR Merged
+
+on:
+  pull_request:
+    types:
+      - closed
+    branches:
+      - main
+    paths:
+      - "infra/application/**"
+      - ".github/workflows/pr_merged.yml"
+
+# 同じStateへのApplyは直列に実行し、進行中のApplyは中断しない。
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+jobs:
+  terraform-apply:
+    name: Terraform Apply
+    if: github.event.pull_request.merged == true
+    outputs:
+      init: ${{ steps.init.outcome }}
+      plan: ${{ steps.plan.outcome }}
+      apply: ${{ steps.apply.outcome }}
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: infra/application
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_project_id: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          workload_identity_provider: ${{ vars.GOOGLE_CLOUD_WIF_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_CLOUD_TERRAFORM_APPLY_SA }}
+
+      - name: Terraform Init
+        id: init
+        env:
+          STATE_BUCKET: ${{ vars.GOOGLE_CLOUD_TERRAFORM_STATE_BUCKET }}
+        run: |
+          terraform init \
+            -input=false \
+            -lockfile=readonly \
+            -backend-config="bucket=${STATE_BUCKET}"
+
+      # マージ後に作成したPlanを同じジョブ内で適用する。
+      - name: Terraform Plan
+        id: plan
+        run: terraform plan -input=false -no-color -lock-timeout=5m -out="$RUNNER_TEMP/apply.tfplan"
+
+      - name: Terraform Apply
+        id: apply
+        run: terraform apply -input=false -no-color -lock-timeout=5m "$RUNNER_TEMP/apply.tfplan"
+
+  comment:
+    name: Comment Terraform Apply
+    needs: terraform-apply
+    if: ${{ !cancelled() && needs.terraform-apply.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Update PR comment
+        uses: marocchino/sticky-pull-request-comment@v4.0.2
+        with:
+          header: terraform-apply
+          message: |
+            ## Terraform Apply
+
+            | Command | Result |
+            | --- | --- |
+            | `terraform init` | ${{ needs.terraform-apply.outputs.init || 'skipped' }} |
+            | `terraform plan` | ${{ needs.terraform-apply.outputs.plan || 'skipped' }} |
+            | `terraform apply` | ${{ needs.terraform-apply.outputs.apply || 'skipped' }} |
+
+            **${{ needs.terraform-apply.result }}** — ${{ github.event.pull_request.merge_commit_sha }}
+
+            [実行結果を確認](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})

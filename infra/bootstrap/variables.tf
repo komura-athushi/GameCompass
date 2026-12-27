@@ -3,6 +3,11 @@ variable "project_id" {
   type        = string
 }
 
+variable "state_bucket_name" {
+  description = "Terraform state bucket name (must match bucket in ../backend.hcl)"
+  type        = string
+}
+
 variable "region" {
   description = "Google Cloud Region"
   type        = string
