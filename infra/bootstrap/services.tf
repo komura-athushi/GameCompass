@@ -11,3 +11,8 @@ resource "google_project_service" "github_actions" {
 
   disable_on_destroy = false
 }
+
+resource "google_project_service" "secret_manager" {
+  service            = "secretmanager.googleapis.com"
+  disable_on_destroy = false
+}
