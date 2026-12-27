@@ -21,3 +21,12 @@ resource "google_service_account" "terraform_apply" {
     google_project_service.github_actions["iam.googleapis.com"]
   ]
 }
+
+# Cloud Run Jobs でニュースを収集する実行用サービスアカウント
+resource "google_service_account" "collector" {
+  account_id   = "gamecompass-collector"
+  display_name = "GameCompass Collector"
+  description  = "ゲームのお知らせを収集し、Firestore に保存するジョブの実行用"
+
+  depends_on = [google_project_service.github_actions["iam.googleapis.com"]]
+}
