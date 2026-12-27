@@ -65,11 +65,13 @@ jobs:
 
       - name: Terraform Init
         id: init
+        env:
+          STATE_BUCKET: ${{ vars.GOOGLE_CLOUD_TERRAFORM_STATE_BUCKET }}
         run: |
           terraform init \
             -input=false \
             -lockfile=readonly \
-            -backend-config="bucket=${TF_VAR_project_id}-terraform-state"
+            -backend-config="bucket=${STATE_BUCKET}"
 
       - name: Terraform Validate
         id: validate
