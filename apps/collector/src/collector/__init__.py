@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from collector!")
+"""GameCompass のお知らせ収集バッチ。"""

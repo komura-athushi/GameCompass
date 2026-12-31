@@ -232,3 +232,5 @@ __marimo__/
 crash.log
 crash.*.log
 backend.hcl
+# Collector audit results
+/apps/collector/audit-results/
