@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import datetime
+from itertools import batched
 
 from google.cloud.firestore_v1 import (
     Client,
@@ -55,14 +56,35 @@ class CollectionRepository:
 
     def get_latest_successful_run(self, game_id: str) -> CollectionRun | None:
         """次回収集の基準となる対象期間終了日時が最大の成功履歴を返す。"""
-        query = (
-            self._runs(game_id)
-            .where(filter=FieldFilter("status", "==", CollectionStatus.SUCCEEDED.value))
-            .order_by("target_end_at", direction=Query.DESCENDING)
-            .limit(1)
-        )
-        snapshots = query.get()
-        return _to_run(snapshots[0], game_id) if snapshots else None
+        # 単一フィールドのインデックスで、失敗・実行中を飛ばして直近の成功を探す。
+        query = self._runs(game_id).order_by("target_end_at", direction=Query.DESCENDING)
+        while True:
+            snapshots = query.limit(5).get()
+            for snapshot in snapshots:
+                if snapshot.get("status") == CollectionStatus.SUCCEEDED.value:
+                    return _to_run(snapshot, game_id)
+            if len(snapshots) < 5:
+                return None
+            query = query.start_after(snapshots[-1])
+
+    def list_run_notices(self, run: CollectionRun) -> list[Notice]:
+        """指定したゲームの成功回で新規登録されたお知らせだけを取得する。"""
+        query = self._notices.where(filter=FieldFilter("collection_run_id", "==", run.run_id))
+        return [
+            Notice.model_validate(doc.to_dict())
+            for doc in query.stream()
+            if doc.get("game_id") == run.game_id
+        ]
+
+    def find_by_urls(self, game_id: str, urls: Iterable[str]) -> dict[str, Notice]:
+        """過去の全実行を対象に、今回の候補と一致する出典URLを照合する。"""
+        saved: dict[str, Notice] = {}
+        for group in batched(urls, 30, strict=False):
+            query = self._notices.where(filter=FieldFilter("source_url", "in", list(group)))
+            for doc in query.stream():
+                if doc.get("game_id") == game_id:
+                    saved[doc.get("source_url")] = Notice.model_validate(doc.to_dict())
+        return saved
 
     def complete_run(
         self, game_id: str, run_id: str, notices: Iterable[Notice], *, finished_at: datetime
